@@ -100,6 +100,7 @@ class MainActivity : Activity() {
         when {
             prefs.isTracking -> renderTracking()
             prefs.access.isEmpty() -> renderLogin()
+            prefs.mustChangePassword -> renderChangePassword()
             else -> renderTrips()
         }
     }
@@ -125,6 +126,26 @@ class MainActivity : Activity() {
             }
         }
         listOf(server, email, pass, go).forEach { root.addView(it) }
+    }
+
+    // --- Mot de passe provisoire --------------------------------------------------------------------------------
+    private fun renderChangePassword() {
+        root.addView(title("Choisissez votre mot de passe"))
+        root.addView(label("Le mot de passe qui vous a été remis est provisoire. Choisissez-en un nouveau (8 caractères minimum) pour continuer."))
+        val cur = field("Mot de passe actuel", password = true)
+        val new1 = field("Nouveau mot de passe", password = true)
+        val new2 = field("Confirmer le nouveau mot de passe", password = true)
+        val go = button("Enregistrer", primary = true) {}
+        go.setOnClickListener {
+            if (new1.text.toString() != new2.text.toString()) { toast("Les deux mots de passe sont différents."); return@setOnClickListener }
+            go.isEnabled = false
+            async({ api.changePassword(cur.text.toString(), new1.text.toString()) }) { r ->
+                go.isEnabled = true
+                r.onSuccess { toast("Mot de passe modifié."); render() }.onFailure { toast(message(it)) }
+            }
+        }
+        listOf(cur, new1, new2, go).forEach { root.addView(it) }
+        root.addView(button("Se déconnecter") { prefs.logout(); render() })
     }
 
     // --- Choix du voyage ---------------------------------------------------------------------------------------

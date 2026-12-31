@@ -75,7 +75,24 @@ class Api(private val prefs: Prefs) {
         prefs.access = j.getString("access")
         prefs.refresh = j.getString("refresh")
         prefs.email = email
+        prefs.mustChangePassword = j.optJSONObject("user")?.optBoolean("must_change_password", false) ?: false
         return j.optJSONObject("user")?.optString("full_name").orEmpty()
+    }
+
+    /** Remplace le mot de passe provisoire. Les autres appareils sont déconnectés ; cet appareil reçoit de nouveaux jetons. */
+    fun changePassword(current: String, new: String) {
+        val r = authed("POST", "auth/change-password/", JSONObject().put("current_password", current).put("new_password", new).toString())
+        if (r.status != 200) {
+            val j = try { JSONObject(r.body) } catch (_: JSONException) { JSONObject() }
+            val msg = listOf("new_password", "current_password", "detail").firstNotNullOfOrNull { k ->
+                j.opt(k)?.let { v -> if (v is JSONArray && v.length() > 0) v.getString(0) else v.toString() }
+            } ?: "Changement impossible (code ${r.status})."
+            throw ApiException(r.status, msg)
+        }
+        val j = JSONObject(r.body)
+        prefs.access = j.getString("access")
+        prefs.refresh = j.getString("refresh")
+        prefs.mustChangePassword = false
     }
 
     fun myTrips(): List<Trip> {

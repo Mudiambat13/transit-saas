@@ -45,6 +45,7 @@ def me_payload(user):
         "agency_id": m.agency_id if m else None,
         "permissions": sorted(permissions_for(m)) if m and m.tenant.is_active else [],
         "tenant": tenant,
+        "must_change_password": user.must_change_password,
     }
 
 
@@ -138,6 +139,8 @@ class UserSerializer(serializers.ModelSerializer):
         extra = validated.pop("extra_permissions", [])
         revoked = validated.pop("revoked_permissions", [])
         user = User.objects.create_user(**validated)
+        user.must_change_password = True  # le mot de passe fixé par l'encadrant est provisoire
+        user.save(update_fields=["must_change_password"])
         Membership.objects.create(user=user, tenant=tenant, role=role, agency=agency,
                                   extra_permissions=extra, revoked_permissions=revoked)
         if role == Role.DRIVER:  # fiche chauffeur liée d'office : le compte peut suivre ses voyages
@@ -160,6 +163,10 @@ class UserSerializer(serializers.ModelSerializer):
             setattr(instance, k, v)
         if password:
             instance.set_password(password)
+            instance.must_change_password = instance.pk != self.context["request"].user.pk
+            instance.token_version += 1  # une réinitialisation ferme les sessions ouvertes (ex. téléphone perdu)
+        elif "is_active" in validated and not validated["is_active"]:
+            instance.token_version += 1
         instance.save()
         return instance
 
@@ -195,3 +202,30 @@ class CompanyProfileSerializer(serializers.ModelSerializer):
         fields = ["id", "name", "slug", "status", "currency", "timezone", "logo", "contact_email",
                   "contact_phone", "address", "settings"]
         read_only_fields = ["id", "slug", "status"]
+
+    # Réglages du billet imprimé : entiers bornés et textes courts (le reste du JSON est conservé tel quel).
+    _INT_SETTINGS = {"boarding_lead_minutes": 600, "arrival_advice_minutes": 600, "ticket_validity_days": 3650, "baggage_allowance_kg": 500}
+    _TEXT_SETTINGS = {"legal_mentions": 400, "ticket_notice": 300}
+
+    def validate_settings(self, value):
+        if not isinstance(value, dict):
+            raise serializers.ValidationError("Réglages invalides.")
+        out = dict(value)
+        for key, maxi in self._INT_SETTINGS.items():
+            if out.get(key) in (None, ""):
+                out.pop(key, None)
+                continue
+            try:
+                n = int(out[key])
+            except (TypeError, ValueError):
+                raise serializers.ValidationError({key: "Nombre entier attendu."})
+            if not 0 <= n <= maxi:
+                raise serializers.ValidationError({key: f"Valeur comprise entre 0 et {maxi}."})
+            out[key] = n
+        for key, maxi in self._TEXT_SETTINGS.items():
+            if key in out:
+                text = str(out[key] or "").strip()
+                if len(text) > maxi:
+                    raise serializers.ValidationError({key: f"{maxi} caractères maximum."})
+                out[key] = text
+        return out

@@ -131,6 +131,8 @@ export function SettingsPage() {
   if (loading || !form) return <Loading />;
   const set = (k: string, v: any) => setForm({ ...form, [k]: v });
   const setOpt = (k: string, v: boolean) => setForm({ ...form, settings: { ...(form.settings ?? {}), [k]: v } });
+  const setVal = (k: string, v: string) => setForm({ ...form, settings: { ...(form.settings ?? {}), [k]: v } });
+  const num = (k: string) => form.settings?.[k] ?? "";
   const save = async () => {
     try {
       const { name, currency, timezone, contact_email, contact_phone, address, settings } = form;
@@ -153,6 +155,18 @@ export function SettingsPage() {
           <TextField label="Adresse" value={form.address} onChange={(e) => set("address", e.target.value)} size="small" />
           <FormControlLabel label="Gestion des sièges (attribution à la vente)" control={<Switch checked={form.settings?.seat_selection !== false} onChange={(e) => setOpt("seat_selection", e.target.checked)} />} />
           <FormControlLabel label="Téléphone du passager obligatoire" control={<Switch checked={!!form.settings?.passenger_phone_required} onChange={(e) => setOpt("passenger_phone_required", e.target.checked)} />} />
+          <Typography fontWeight={700} sx={{ pt: 1 }}>Billet imprimé</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: -1 }}>Ces informations figurent sur le billet au format ticket de caisse. Laissez vide ce qui ne s'applique pas : une ligne vide n'est pas imprimée.</Typography>
+          <TextField label="Mentions légales (RCCM, ID NAT, agrément…)" value={form.settings?.legal_mentions ?? ""} onChange={(e) => setVal("legal_mentions", e.target.value)} size="small" multiline minRows={2} inputProps={{ maxLength: 400 }} />
+          <Stack direction="row" spacing={2}>
+            <TextField label="Embarquement avant le départ (min)" type="number" value={num("boarding_lead_minutes")} onChange={(e) => setVal("boarding_lead_minutes", e.target.value)} size="small" sx={{ flex: 1 }} helperText="30 par défaut" inputProps={{ min: 0, max: 600 }} />
+            <TextField label="Arrivée conseillée avant (min)" type="number" value={num("arrival_advice_minutes")} onChange={(e) => setVal("arrival_advice_minutes", e.target.value)} size="small" sx={{ flex: 1 }} inputProps={{ min: 0, max: 600 }} />
+          </Stack>
+          <Stack direction="row" spacing={2}>
+            <TextField label="Validité du billet (jours)" type="number" value={num("ticket_validity_days")} onChange={(e) => setVal("ticket_validity_days", e.target.value)} size="small" sx={{ flex: 1 }} helperText="Information imprimée, non contrôlée par le système" inputProps={{ min: 0, max: 3650 }} />
+            <TextField label="Franchise de bagage (kg)" type="number" value={num("baggage_allowance_kg")} onChange={(e) => setVal("baggage_allowance_kg", e.target.value)} size="small" sx={{ flex: 1 }} inputProps={{ min: 0, max: 500 }} />
+          </Stack>
+          <TextField label="Message libre en bas du billet" value={form.settings?.ticket_notice ?? ""} onChange={(e) => setVal("ticket_notice", e.target.value)} size="small" inputProps={{ maxLength: 300 }} />
           <Box><Button variant="contained" onClick={save}>Enregistrer</Button></Box>
         </Stack>
       </Paper>

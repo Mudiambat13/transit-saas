@@ -27,7 +27,11 @@ class Prefs(ctx: Context) {
         get() = sp.getString("trip_label", "") ?: ""
         set(v) { sp.edit().putString("trip_label", v).apply() }
 
-    fun logout() { sp.edit().remove("access").remove("refresh").apply() }
+    var mustChangePassword: Boolean
+        get() = sp.getBoolean("must_change", false)
+        set(v) { sp.edit().putBoolean("must_change", v).apply() }
+
+    fun logout() { sp.edit().remove("access").remove("refresh").remove("must_change").apply() }
     fun clearTracking() { sp.edit().remove("device_token").remove("trip_label").apply() }
     val isTracking get() = deviceToken.isNotEmpty()
 }

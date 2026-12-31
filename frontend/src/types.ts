@@ -8,6 +8,7 @@ export interface Me {
   role: Role | null;
   agency_id: number | null;
   permissions: string[];
+  must_change_password?: boolean;
   tenant: { id: number; name: string; slug: string; currency: string; timezone: string; status: string; settings: Record<string, unknown> } | null;
 }
 

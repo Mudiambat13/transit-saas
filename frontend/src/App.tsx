@@ -1,10 +1,11 @@
-import { Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import AppLayout from "./layouts/AppLayout";
 import { Loading } from "./components/common";
 import { useAuth } from "./services/auth";
 import LoginPage from "./features/auth/LoginPage";
 import { CompaniesPage, PlansPage, PlatformAuditPage, PlatformDashboard } from "./features/platform/PlatformPages";
 import { AgenciesPage, AuditPage, DashboardPage, FleetPage, SettingsPage, UsersPage } from "./features/company/CompanyPages";
+import LandingPage from "./features/landing/LandingPage";
 import { PasswordPage } from "./features/account/PasswordPage";
 import TripsPage from "./features/trips/TripsPage";
 import TripDetailPage from "./features/trips/TripDetailPage";
@@ -18,8 +19,11 @@ import { Alert } from "@mui/material";
 /** Garde de route : l'UI se limite à masquer ; chaque endpoint reste protégé côté serveur. */
 function Guard({ platform, perm }: { platform?: boolean; perm?: string }) {
   const { me, loading, can } = useAuth();
+  const loc = useLocation();
   if (loading) return <Loading />;
-  if (!me) return <Navigate to="/login" replace />;
+  if (!me) return <Navigate to={loc.pathname === "/" ? "/accueil" : "/login"} replace />;  // la porte d'entrée est la page d'accueil
+  // Mot de passe provisoire : rien d'autre n'est accessible (le serveur l'impose aussi).
+  if (me.must_change_password && loc.pathname !== "/account/password") return <Navigate to="/account/password" replace />;
   if (platform && !me.is_platform_admin) return <Navigate to="/" replace />;
   if (!platform && me.is_platform_admin) return <Navigate to="/platform" replace />;
   if (perm && !can(perm)) return <Alert severity="warning">Vous n'avez pas accès à cette page.</Alert>;
@@ -38,6 +42,7 @@ function Home() {
 export default function App() {
   return (
     <Routes>
+      <Route path="/accueil" element={<LandingPage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/suivi/:code" element={<PublicTrackPage />} />
       <Route element={<AppLayout />}>

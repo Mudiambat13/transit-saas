@@ -40,6 +40,10 @@ class User(AbstractBaseUser, PermissionsMixin):
     # Super Admin de la plateforme (éditeur du SaaS) : n'appartient à aucun tenant.
     is_platform_admin = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
+    # Incrémenté pour invalider toutes les sessions ouvertes (changement/réinitialisation de mot de passe, désactivation).
+    token_version = models.PositiveIntegerField(default=0)
+    # Vrai après création/réinitialisation par un administrateur : l'utilisateur doit choisir son propre mot de passe.
+    must_change_password = models.BooleanField(default=False)
 
     objects = UserManager()
     USERNAME_FIELD = "email"

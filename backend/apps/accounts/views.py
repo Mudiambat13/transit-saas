@@ -4,11 +4,16 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
+from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
+
+from django.conf import settings
+from django.core.cache import cache
 
 from apps.audit import service as audit
 from apps.audit.models import AuditLog
 
+from .authentication import issue_tokens, revoke_sessions
 from .models import Membership, Role, User
 from .permissions import HasTenantPermission, permissions_for
 from .serializers import (
@@ -24,18 +29,24 @@ class LoginView(APIView):
     throttle_scope = "login"
 
     def post(self, request):
+        # Verrouillage par compte : au-delà de N échecs, on bloque quelques minutes même si l'attaquant change d'adresse IP.
+        key = "login-fail:" + str(request.data.get("email", "")).strip().lower()[:254]
+        if cache.get(key, 0) >= settings.LOGIN_MAX_FAILURES:
+            audit.log("auth.login_locked", email_hint=str(request.data.get("email", ""))[:3] + "***")
+            return Response({"detail": "Trop de tentatives. Réessayez dans quelques minutes.", "code": "locked"}, status=429)
         ser = LoginSerializer(data=request.data)
         if not ser.is_valid():
+            cache.set(key, cache.get(key, 0) + 1, settings.LOGIN_LOCKOUT_SECONDS)
             audit.log("auth.login_failed", email_hint=str(request.data.get("email", ""))[:3] + "***")
             return Response({"detail": "Email ou mot de passe incorrect.", "code": "invalid_credentials"}, status=401)
+        cache.delete(key)
         user = ser.validated_data["user"]
         m = user.membership
         if not user.is_platform_admin and (m is None or not m.tenant.is_active):
             audit.log("auth.login_blocked", actor=user, tenant=m.tenant if m else None)
             return Response({"detail": "Compte sans compagnie active ou compagnie suspendue.", "code": "tenant_inactive"}, status=403)
-        refresh = RefreshToken.for_user(user)
         audit.log("auth.login", actor=user, tenant=m.tenant if m else None)
-        return Response({"access": str(refresh.access_token), "refresh": str(refresh), "user": me_payload(user)})
+        return Response({**issue_tokens(user), "user": me_payload(user)})
 
 
 class RefreshView(APIView):
@@ -43,15 +54,14 @@ class RefreshView(APIView):
     authentication_classes = []
 
     def post(self, request):
-        from rest_framework_simplejwt.serializers import TokenRefreshSerializer
-        from rest_framework_simplejwt.exceptions import TokenError
-
-        ser = TokenRefreshSerializer(data=request.data)
         try:
-            ser.is_valid(raise_exception=True)
-        except TokenError:
+            old = RefreshToken(str(request.data.get("refresh", "")))
+            user = User.objects.get(pk=old["user_id"], is_active=True)
+        except (TokenError, User.DoesNotExist, KeyError):
             return Response({"detail": "Session expirée.", "code": "token_invalid"}, status=401)
-        return Response(ser.validated_data)
+        if old.get("tv", 0) != user.token_version:  # session fermée (mot de passe changé, compte désactivé…)
+            return Response({"detail": "Session expirée.", "code": "token_revoked"}, status=401)
+        return Response(issue_tokens(user))
 
 
 class LogoutView(APIView):
@@ -127,7 +137,8 @@ class UserViewSet(TenantModelViewSet):
         if target and target.role == Role.COMPANY_ADMIN:
             ensure_another_admin(target.tenant, exclude_user=instance)
         instance.is_active = False
-        instance.save(update_fields=["is_active"])
+        instance.token_version += 1
+        instance.save(update_fields=["is_active", "token_version"])
         Membership.objects.filter(user=instance, tenant=get_tenant(self.request)).update(is_active=False)
         audit.log("user.deactivated", actor=self.request.user, tenant=get_tenant(self.request), entity="User", entity_id=instance.id)
 
@@ -142,10 +153,12 @@ class ChangePasswordView(APIView):
         ser = ChangePasswordSerializer(data=request.data, context={"request": request})
         ser.is_valid(raise_exception=True)
         request.user.set_password(ser.validated_data["new_password"])
-        request.user.save(update_fields=["password"])
+        request.user.must_change_password = False
+        request.user.save(update_fields=["password", "must_change_password"])
+        revoke_sessions(request.user)  # les autres appareils doivent se reconnecter ; celui-ci reçoit de nouveaux jetons
         m = request.user.membership
         audit.log("auth.password_changed", actor=request.user, tenant=m.tenant if m else None)
-        return Response({"ok": True})
+        return Response({"ok": True, **issue_tokens(request.user)})
 
 
 class AuditLogListView(APIView):

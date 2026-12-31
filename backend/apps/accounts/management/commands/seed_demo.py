@@ -27,7 +27,9 @@ class Command(BaseCommand):
         plan, _ = Plan.objects.get_or_create(name="Pro", defaults={"price": 99, "max_agencies": 10, "max_users": 50})
         tenant, _ = Tenant.objects.get_or_create(slug="trans-katanga", defaults={
             "name": "Trans Katanga Express", "currency": "USD", "timezone": "Africa/Lubumbashi",
-            "contact_phone": "+243 990 000 000", "settings": {"seat_selection": True}})
+            "contact_phone": "+243 990 000 000", "contact_email": "contact@trans-katanga.local", "address": "12, avenue de l'Exemple, Lubumbashi",
+            "settings": {"seat_selection": True, "legal_mentions": "RCCM : CD/EXEMPLE/00-0-0000 · ID NAT : 00-000-N00000X",
+                         "boarding_lead_minutes": 30, "arrival_advice_minutes": 60, "ticket_validity_days": 7, "baggage_allowance_kg": 50}})
         if not tenant.subscriptions.exists():
             Subscription.objects.create(tenant=tenant, plan=plan)
         agency, _ = Agency.objects.get_or_create(tenant=tenant, name="Agence Lubumbashi", defaults={"city": "Lubumbashi"})

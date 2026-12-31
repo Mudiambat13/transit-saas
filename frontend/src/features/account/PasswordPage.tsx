@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Button, Paper, Stack, TextField } from "@mui/material";
-import { post } from "../../services/api";
+import { Alert, Button, Paper, Stack, TextField } from "@mui/material";
+import { post, tokens } from "../../services/api";
+import { useAuth } from "../../services/auth";
 import { PageHeader, useToast } from "../../components/common";
 
 /** Changement de son propre mot de passe (le mot de passe provisoire donné par l'administrateur doit être remplacé). */
@@ -10,12 +11,16 @@ export function PasswordPage() {
   const [again, setAgain] = useState("");
   const [busy, setBusy] = useState(false);
   const { toast, node } = useToast();
+  const { me, reloadMe } = useAuth();
+  const forced = !!me?.must_change_password;
   const mismatch = again !== "" && again !== next;
 
   const save = async () => {
     setBusy(true);
     try {
-      await post("/auth/change-password/", { current_password: cur, new_password: next });
+      const d = await post<{ access: string; refresh: string }>("/auth/change-password/", { current_password: cur, new_password: next });
+      tokens.set(d.access, d.refresh);   // les autres appareils sont déconnectés ; celui-ci garde sa session
+      await reloadMe();
       setCur(""); setNext(""); setAgain("");
       toast.ok("Mot de passe modifié.");
     } catch (e) { toast.fail(e); } finally { setBusy(false); }
@@ -23,6 +28,7 @@ export function PasswordPage() {
 
   return (
     <>
+      {forced && <Alert severity="warning" sx={{ mb: 2 }}>Le mot de passe qui vous a été remis est provisoire : choisissez le vôtre pour continuer.</Alert>}
       <PageHeader title="Mon mot de passe" subtitle="Choisissez un mot de passe d'au moins 8 caractères, difficile à deviner" />
       <Paper sx={{ p: 3, maxWidth: 440 }}>
         <Stack spacing={2}>

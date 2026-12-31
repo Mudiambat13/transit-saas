@@ -8,6 +8,7 @@ interface AuthState {
   login: (email: string, password: string) => Promise<Me>;
   logout: () => Promise<void>;
   can: (perm: string) => boolean;
+  reloadMe: () => Promise<void>;
 }
 
 const Ctx = createContext<AuthState>(null as unknown as AuthState);
@@ -36,10 +37,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setMe(null);
   }, []);
 
+  const reloadMe = useCallback(async () => { setMe(await get<Me>("/auth/me/")); }, []);
+
   const value = useMemo<AuthState>(() => ({
-    me, loading, login, logout,
+    me, loading, login, logout, reloadMe,
     can: (perm) => !!me?.permissions.includes(perm),
-  }), [me, loading, login, logout]);
+  }), [me, loading, login, logout, reloadMe]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -118,3 +118,66 @@ def test_agency_scoped_manager_cannot_see_other_agency_trips(world_a):
     ids = {r["id"] for r in world_a.manager_c.get("/api/v1/trips/").json()["results"]}
     assert world_a.trip.id in ids and trip2.id not in ids
     assert world_a.manager_c.get(f"/api/v1/trips/{trip2.id}/").status_code == 404
+
+
+# --- Billet imprimé au format ticket de caisse -------------------------------------------------------------------
+
+def _pdf_text(content):
+    pypdf = pytest.importorskip("pypdf")
+    import io
+    reader = pypdf.PdfReader(io.BytesIO(content))
+    assert len(reader.pages) == 1  # un seul ticket continu, jamais coupé en plusieurs pages
+    return reader.pages[0], "\n".join(p.extract_text() for p in reader.pages)
+
+
+def test_french_amounts_in_words():
+    from apps.ticketing.words import fr_words, money, money_in_words
+    cases = {0: "zéro", 21: "vingt et un", 71: "soixante et onze", 80: "quatre-vingts", 81: "quatre-vingt-un", 100: "cent", 200: "deux cents",
+             201: "deux cent un", 1000: "mille", 20000: "vingt mille", 80000: "quatre-vingt mille", 2000000: "deux millions", 80000000: "quatre-vingts millions"}
+    for n, words in cases.items():
+        assert fr_words(n) == words
+    assert money_in_words("20000", "CDF") == "vingt mille CDF"
+    assert money_in_words("35.50", "USD") == "trente-cinq USD et cinquante centimes"
+    assert money("20000", "CDF") == "20 000,00 FC" and money("35", "USD") == "35,00 USD"
+
+
+def test_city_codes_are_short_and_readable():
+    from apps.ticketing.words import city_code
+    assert [city_code(c) for c in ("Kolwezi", "Lubumbashi", "Goma", "Likasi")] == ["KLWZ", "LBMB", "GOMA", "LIKS"]
+
+
+def test_ticket_pdf_follows_the_receipt_layout(world_a):
+    w = world_a
+    w.tenant.settings = {"legal_mentions": "RCCM : TEST-123", "boarding_lead_minutes": 30, "arrival_advice_minutes": 60,
+                         "ticket_validity_days": 7, "baggage_allowance_kg": 50}
+    w.tenant.address, w.tenant.contact_phone = "12 avenue Test", "+243 990 000 000"
+    w.tenant.save()
+    t = w.sell(name="Jonathan Test", phone="+243 977 000 000")
+    page, text = _pdf_text(w.seller_c.get(f"/api/v1/tickets/{t['id']}/pdf/").content)
+    assert abs(float(page.mediabox.width) - 80 * 72 / 25.4) < 1          # 80 mm de large
+    for expected in ("TRANSPORT PASSAGER", "RCCM : TEST-123", "12 avenue Test", "Date de départ", "Heure d'embarquement", "Place réservée",
+                     "N° Ticket", t["reference"], "M./Mme", "Jonathan Test", "Prix ticket", "La somme en lettres", "Agent percepteur",
+                     "Heure de départ", "arriver 1 H avant", "validité du ticket est de 7 jours", "50 kg"):
+        assert expected in text, expected
+    assert "ANNULÉ" not in text
+
+
+def test_ticket_pdf_omits_policies_the_company_did_not_set(world_a):
+    t = world_a.sell(name="Sans Reglage")
+    _, text = _pdf_text(world_a.seller_c.get(f"/api/v1/tickets/{t['id']}/pdf/").content)
+    assert "validité" not in text and "franchise" not in text and "recommandé d'arriver" not in text
+    assert "Présentez ce QR code" in text
+
+
+def test_cancelled_ticket_pdf_is_marked(world_a):
+    t = world_a.sell(name="A Annuler")
+    assert world_a.admin_c.post(f"/api/v1/tickets/{t['id']}/cancel/", {"reason": "erreur de saisie"}, format="json").status_code == 200
+    _, text = _pdf_text(world_a.admin_c.get(f"/api/v1/tickets/{t['id']}/pdf/").content)
+    assert "ANNULÉ" in text
+
+
+def test_company_ticket_settings_are_validated(world_a):
+    ok = world_a.admin_c.patch("/api/v1/company/profile/", {"settings": {"seat_selection": True, "ticket_validity_days": "7", "baggage_allowance_kg": ""}}, format="json")
+    assert ok.status_code == 200 and ok.json()["settings"]["ticket_validity_days"] == 7 and "baggage_allowance_kg" not in ok.json()["settings"]
+    for bad in ({"ticket_validity_days": -1}, {"boarding_lead_minutes": "abc"}, {"legal_mentions": "x" * 401}):
+        assert world_a.admin_c.patch("/api/v1/company/profile/", {"settings": bad}, format="json").status_code == 400

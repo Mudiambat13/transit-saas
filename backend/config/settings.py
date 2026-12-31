@@ -27,6 +27,10 @@ QR_SIGNING_KEY = env("QR_SIGNING_KEY", SECRET_KEY)
 # URL publique de l'application (liens de suivi imprimés sur les billets). Ex. https://billets.exemple.com
 PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", "").rstrip("/")
 
+# Verrouillage temporaire d'un compte après trop d'échecs de connexion.
+LOGIN_MAX_FAILURES = int(env("LOGIN_MAX_FAILURES", "8"))
+LOGIN_LOCKOUT_SECONDS = int(env("LOGIN_LOCKOUT_MINUTES", "15")) * 60
+
 INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",
@@ -111,7 +115,7 @@ MEDIA_ROOT = BASE_DIR / "media"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 REST_FRAMEWORK = {
-    "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework_simplejwt.authentication.JWTAuthentication"],
+    "DEFAULT_AUTHENTICATION_CLASSES": ["apps.accounts.authentication.VersionedJWTAuthentication"],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 25,
