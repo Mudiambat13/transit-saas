@@ -8,6 +8,7 @@ from apps.tenants.models import Tenant
 
 from .models import Membership, Role, User
 from .permissions import ALL_PERMISSIONS, permissions_for
+from .twofactor import two_factor_required
 
 # Rôles qu'un responsable d'agence peut créer/gérer dans son agence. Les rôles d'encadrement restent réservés à l'administrateur.
 TEAM_ROLES = {Role.TICKET_AGENT, Role.BOARDING_AGENT, Role.DRIVER}
@@ -46,12 +47,15 @@ def me_payload(user):
         "permissions": sorted(permissions_for(m)) if m and m.tenant.is_active else [],
         "tenant": tenant,
         "must_change_password": user.must_change_password,
+        "two_factor_enabled": user.totp_enabled,
+        "two_factor_required": two_factor_required(user),
     }
 
 
 class UserSerializer(serializers.ModelSerializer):
     """Utilisateur d'une compagnie (vue via son adhésion)."""
 
+    two_factor_enabled = serializers.BooleanField(source="totp_enabled", read_only=True)
     role = serializers.ChoiceField(choices=Role.choices, write_only=True)
     agency = TenantPrimaryKeyRelatedField(queryset=Agency.objects.all(), required=False, allow_null=True, write_only=True)
     password = serializers.CharField(write_only=True, required=False)
@@ -61,7 +65,7 @@ class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ["id", "email", "full_name", "phone", "is_active", "role", "agency", "password",
-                  "extra_permissions", "revoked_permissions"]
+                  "extra_permissions", "revoked_permissions", "two_factor_enabled"]
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
@@ -204,7 +208,8 @@ class CompanyProfileSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "slug", "status"]
 
     # Réglages du billet imprimé : entiers bornés et textes courts (le reste du JSON est conservé tel quel).
-    _INT_SETTINGS = {"boarding_lead_minutes": 600, "arrival_advice_minutes": 600, "ticket_validity_days": 3650, "baggage_allowance_kg": 500}
+    _INT_SETTINGS = {"boarding_lead_minutes": 600, "arrival_advice_minutes": 600, "ticket_validity_days": 3650, "baggage_allowance_kg": 500,
+                     "late_departure_grace_minutes": 240, "gps_silence_minutes": 240}
     _TEXT_SETTINGS = {"legal_mentions": 400, "ticket_notice": 300}
 
     def validate_settings(self, value):
@@ -222,6 +227,8 @@ class CompanyProfileSerializer(serializers.ModelSerializer):
             if not 0 <= n <= maxi:
                 raise serializers.ValidationError({key: f"Valeur comprise entre 0 et {maxi}."})
             out[key] = n
+        if "require_2fa" in out:
+            out["require_2fa"] = out["require_2fa"] in (True, "true", "True", 1, "1")
         for key, maxi in self._TEXT_SETTINGS.items():
             if key in out:
                 text = str(out[key] or "").strip()

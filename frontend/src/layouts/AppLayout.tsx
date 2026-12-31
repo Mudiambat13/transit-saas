@@ -15,6 +15,8 @@ import QrCodeScannerIcon from "@mui/icons-material/QrCodeScanner";
 import HistoryIcon from "@mui/icons-material/History";
 import LogoutIcon from "@mui/icons-material/Logout";
 import LockIcon from "@mui/icons-material/LockReset";
+import ShieldIcon from "@mui/icons-material/Shield";
+import AlertsBell from "../components/AlertsBell";
 import SettingsIcon from "@mui/icons-material/Settings";
 import MapIcon from "@mui/icons-material/Map";
 import GpsFixedIcon from "@mui/icons-material/GpsFixed";
@@ -27,6 +29,7 @@ const PLATFORM: Item[] = [
   { to: "/platform/companies", label: "Compagnies", icon: <BusinessIcon /> },
   { to: "/platform/plans", label: "Offres", icon: <SettingsIcon /> },
   { to: "/platform/audit", label: "Journal", icon: <HistoryIcon /> },
+  { to: "/platform/security", label: "Sécurité (2FA)", icon: <ShieldIcon /> },
 ];
 const COMPANY: Item[] = [
   { to: "/", label: "Tableau de bord", icon: <DashboardIcon />, perm: "report.view" },
@@ -53,6 +56,7 @@ export default function AppLayout() {
   const [open, setOpen] = useState(false);
   const nav = useNavigate();
   const platform = !!me?.is_platform_admin;
+  const showAlerts = !platform && can("tracking.view");
   const items = (platform ? PLATFORM : COMPANY).filter((i) => !i.perm || can(i.perm));
 
   const drawer = (
@@ -75,7 +79,13 @@ export default function AppLayout() {
       <Box sx={{ p: 2 }}>
         <Typography variant="body2" noWrap>{me?.full_name || me?.email}</Typography>
         <Chip size="small" label={platform ? "Super Admin" : (me?.role ? ROLE_LABELS[me.role] ?? me.role : "")} sx={{ mt: 0.5, bgcolor: "rgba(255,255,255,.18)", color: "white" }} />
-        <ListItemButton component={NavLink} to="/account/password" onClick={() => setOpen(false)} sx={{ mt: 1, borderRadius: 2, color: "inherit", "&.active": { bgcolor: "rgba(255,255,255,.18)" } }}>
+        {!platform && (
+          <ListItemButton component={NavLink} to="/account/security" onClick={() => setOpen(false)} sx={{ mt: 1, borderRadius: 2, color: "inherit", "&.active": { bgcolor: "rgba(255,255,255,.18)" } }}>
+            <ListItemIcon sx={{ color: "inherit", minWidth: 36 }}><ShieldIcon fontSize="small" /></ListItemIcon>
+            <ListItemText primary="Sécurité (2FA)" />
+          </ListItemButton>
+        )}
+        <ListItemButton component={NavLink} to="/account/password" onClick={() => setOpen(false)} sx={{ borderRadius: 2, color: "inherit", "&.active": { bgcolor: "rgba(255,255,255,.18)" } }}>
           <ListItemIcon sx={{ color: "inherit", minWidth: 36 }}><LockIcon fontSize="small" /></ListItemIcon>
           <ListItemText primary="Mon mot de passe" />
         </ListItemButton>
@@ -93,13 +103,15 @@ export default function AppLayout() {
         <AppBar position="fixed" color="primary" elevation={0}>
           <Toolbar variant="dense">
             <IconButton color="inherit" edge="start" onClick={() => setOpen(true)} aria-label="Menu"><MenuIcon /></IconButton>
-            <Typography fontWeight={700} sx={{ ml: 1 }}>Transit SaaS</Typography>
+            <Typography fontWeight={700} sx={{ ml: 1, flex: 1 }}>Transit SaaS</Typography>
+            {showAlerts && <AlertsBell dark />}
           </Toolbar>
         </AppBar>
       )}
       <Drawer variant={desktop ? "permanent" : "temporary"} open={desktop || open} onClose={() => setOpen(false)}
         sx={{ width: desktop ? W : 0, "& .MuiDrawer-paper": { width: W, border: 0 } }}>{drawer}</Drawer>
-      <Box component="main" sx={{ flex: 1, minWidth: 0, p: { xs: 1.5, md: 3 }, pt: { xs: 8, md: 3 } }}>
+      <Box component="main" sx={{ flex: 1, minWidth: 0, p: { xs: 1.5, md: 3 }, pt: { xs: 8, md: 3 }, position: "relative" }}>
+        {desktop && showAlerts && <Box sx={{ position: "absolute", top: 12, right: 20, zIndex: 5 }}><AlertsBell /></Box>}
         <Outlet />
       </Box>
     </Box>

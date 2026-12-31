@@ -42,6 +42,10 @@ Côté agence (page « Suivi en direct ») : carte vivante, filtres, bus cliquab
 4. Planifier la purge : `python manage.py purge_tracking --days 90`.
 Pour un suivi fiable **écran verrouillé**, utilisez l'application Android du dossier `android/` (même API, voir `android/README.md`). Détails et limites : `docs/ARCHITECTURE.md`.
 
+## Double authentification et alertes
+- **2FA** : chaque utilisateur peut l'activer dans *Sécurité (2FA)* (QR code + application d'authentification, 10 codes de secours). La compagnie peut l'imposer à ses administrateurs et responsables d'agence (*Compagnie → Sécurité et alertes*) ; `REQUIRE_2FA_PLATFORM_ADMINS=1` l'impose aux Super Admins. Téléphone perdu : l'administrateur réinitialise le compte depuis *Utilisateurs*. Détails : `docs/ARCHITECTURE.md`.
+- **Alertes** : la cloche en haut de l'écran signale les départs en retard, les pertes de signal GPS et les arrivées dépassées (seuils réglables par compagnie). La page de suivi passagers affiche le retard et une arrivée estimée (horaire prévu + retard au départ, pas un calcul routier). Aucun SMS/WhatsApp n'est envoyé.
+
 ## Production (Docker Compose)
 ```bash
 cp .env.example .env     # puis remplacer TOUS les secrets (DJANGO_SECRET_KEY, QR_SIGNING_KEY, POSTGRES_PASSWORD)
@@ -56,10 +60,10 @@ Voir `.env.example` (toutes commentées). `DJANGO_SECRET_KEY` est obligatoire ho
 
 ## Tests
 ```bash
-cd backend && pytest                       # 105 tests (SQLite ; PostgreSQL validé auparavant sur les 99 premiers) : isolation, billetterie, concurrence, scan, manifestes, permissions
+cd backend && pytest                       # 122 tests (SQLite ; PostgreSQL validé auparavant sur les 99 premiers) : isolation, billetterie, concurrence, scan, manifestes, permissions
 cd backend && TEST_DB=postgres POSTGRES_HOST=localhost POSTGRES_PASSWORD=... pytest   # mêmes tests sur PostgreSQL (compte avec droit CREATEDB)
 cd android && ./gradlew testDebugUnitTest   # 15 tests du cœur Kotlin (file, envoi par lots) — nécessite Android Studio/SDK
-cd frontend && npm test     # fuseaux horaires, connexion, moteur de suivi GPS (13 tests)
+cd frontend && npm test     # fuseaux horaires, connexion, moteur de suivi GPS, double authentification, alertes (16 tests)
 cd frontend && npm run build
 ```
 
@@ -83,6 +87,7 @@ Planifier la sauvegarde (cron) et tester la restauration régulièrement.
 - Suite complète (dont concurrence : ventes d'un même siège, capacité, scans simultanés) validée sur SQLite **et** PostgreSQL 16. Rejouez-la sur la version de PostgreSQL de votre hébergeur.
 - Suivi GPS : la page web ne localise plus le téléphone écran verrouillé ; l'application Android (`android/`) la remplace, mais son APK n'a **pas** été compilé ni testé sur un appareil dans l'environnement de développement (voir `android/README.md`). Les fonds de carte OpenStreetMap exigent un accès Internet.
 - Billet : mise en page vérifiée à l'écran (rendu PDF), pas encore testée sur une imprimante thermique réelle.
+- Le code Kotlin de la seconde étape de connexion (2FA) n'a pas été compilé dans l'environnement de développement.
 - Pas d'export CSV, pas de RLS PostgreSQL, pas de liste noire de refresh tokens (cf. compromis).
 - Politique de conservation des données personnelles à définir avec la compagnie pilote.
 

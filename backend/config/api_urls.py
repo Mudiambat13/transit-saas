@@ -26,6 +26,12 @@ platform_router.register("plans", platform.PlanViewSet, basename="platform-plan"
 
 urlpatterns = [
     path("auth/login/", accounts.LoginView.as_view()),
+    path("auth/login/mfa/", accounts.LoginMfaView.as_view()),
+    path("auth/2fa/", accounts.TwoFactorView.as_view()),
+    path("auth/2fa/setup/", accounts.TwoFactorSetupView.as_view()),
+    path("auth/2fa/enable/", accounts.TwoFactorEnableView.as_view()),
+    path("auth/2fa/disable/", accounts.TwoFactorDisableView.as_view()),
+    path("auth/2fa/recovery-codes/", accounts.TwoFactorRecoveryCodesView.as_view()),
     path("auth/refresh/", accounts.RefreshView.as_view()),
     path("auth/logout/", accounts.LogoutView.as_view()),
     path("auth/me/", accounts.MeView.as_view()),
@@ -47,6 +53,7 @@ urlpatterns = [
     path("trips/<int:trip_id>/tracking/stop/", tracking.StopTrackingView.as_view()),
     path("tracking/ingest/", tracking.IngestView.as_view()),
     path("tracking/end/", tracking.EndView.as_view()),
+    path("alerts/", tracking.AlertsView.as_view()),
     path("tracking/live/", tracking.LiveFleetView.as_view()),
     path("tracking/my-trips/", tracking.MyTripsView.as_view()),
     path("public/track/<str:code>/", tracking.PublicTrackView.as_view()),

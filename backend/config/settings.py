@@ -29,6 +29,7 @@ PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", "").rstrip("/")
 
 # Verrouillage temporaire d'un compte après trop d'échecs de connexion.
 LOGIN_MAX_FAILURES = int(env("LOGIN_MAX_FAILURES", "8"))
+REQUIRE_2FA_PLATFORM_ADMINS = env("REQUIRE_2FA_PLATFORM_ADMINS", "0") in ("1", "true", "True")
 LOGIN_LOCKOUT_SECONDS = int(env("LOGIN_LOCKOUT_MINUTES", "15")) * 60
 
 INSTALLED_APPS = [

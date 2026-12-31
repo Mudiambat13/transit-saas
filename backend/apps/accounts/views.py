@@ -1,11 +1,14 @@
 from rest_framework import status
-from rest_framework.exceptions import ValidationError
+from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
+
+import base64
 
 from django.conf import settings
 from django.core.cache import cache
@@ -19,7 +22,13 @@ from .permissions import HasTenantPermission, permissions_for
 from .serializers import (
     TEAM_ROLES, ChangePasswordSerializer, CompanyProfileSerializer, LoginSerializer, UserSerializer, ensure_another_admin, me_payload,
 )
+from apps.ticketing.qr import qr_png_bytes
+
 from .tenancy import TenantModelViewSet, get_tenant
+from .twofactor import (
+    check_totp, encrypt_secret, generate_recovery_codes, make_mfa_token, new_secret, provisioning_uri, read_mfa_token,
+    two_factor_enforced, two_factor_required, verify_second_factor,
+)
 
 
 class LoginView(APIView):
@@ -45,8 +54,139 @@ class LoginView(APIView):
         if not user.is_platform_admin and (m is None or not m.tenant.is_active):
             audit.log("auth.login_blocked", actor=user, tenant=m.tenant if m else None)
             return Response({"detail": "Compte sans compagnie active ou compagnie suspendue.", "code": "tenant_inactive"}, status=403)
+        if user.totp_enabled:
+            # Mot de passe correct, mais la session n'est ouverte qu'avec le second facteur.
+            audit.log("auth.login_mfa_pending", actor=user, tenant=m.tenant if m else None)
+            return Response({"mfa_required": True, "mfa_token": make_mfa_token(user)})
         audit.log("auth.login", actor=user, tenant=m.tenant if m else None)
         return Response({**issue_tokens(user), "user": me_payload(user)})
+
+
+class LoginMfaView(APIView):
+    """Seconde étape de connexion : code de l'application d'authentification ou code de secours."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "login"
+
+    def post(self, request):
+        ident = read_mfa_token(request.data.get("mfa_token"))
+        user = User.objects.filter(pk=ident[0], is_active=True).first() if ident else None
+        if not user or user.token_version != ident[1] or not user.totp_enabled:
+            return Response({"detail": "Connexion expirée, recommencez.", "code": "mfa_expired"}, status=401)
+        key = f"mfa-fail:{user.pk}"
+        if cache.get(key, 0) >= settings.LOGIN_MAX_FAILURES:
+            return Response({"detail": "Trop de tentatives. Réessayez dans quelques minutes.", "code": "locked"}, status=429)
+        m = user.membership
+        tenant = m.tenant if m else None
+        method = verify_second_factor(user, request.data.get("code"))
+        if not method:
+            cache.set(key, cache.get(key, 0) + 1, settings.LOGIN_LOCKOUT_SECONDS)
+            audit.log("auth.mfa_failed", actor=user, tenant=tenant)
+            return Response({"detail": "Code incorrect.", "code": "invalid_code"}, status=401)
+        cache.delete(key)
+        audit.log("auth.login", actor=user, tenant=tenant, method=method)
+        if method == "recovery":
+            audit.log("auth.recovery_code_used", actor=user, tenant=tenant, remaining=len(user.recovery_code_hashes))
+        return Response({**issue_tokens(user), "user": me_payload(user), "recovery_codes_left": len(user.recovery_code_hashes)})
+
+
+def _qr_data_url(text):
+    return "data:image/png;base64," + base64.b64encode(qr_png_bytes(text)).decode()
+
+
+class TwoFactorView(APIView):
+    """État de la double authentification du compte connecté."""
+
+    def get(self, request):
+        u = request.user
+        return Response({"enabled": u.totp_enabled, "required": two_factor_required(u), "recovery_codes_left": len(u.recovery_code_hashes) if u.totp_enabled else 0})
+
+
+class TwoFactorSetupView(APIView):
+    """Démarre l'activation : génère un secret (pas encore actif) et le QR code à scanner."""
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "login"
+
+    def post(self, request):
+        u = request.user
+        if u.totp_enabled:
+            raise ValidationError("La double authentification est déjà activée.")
+        secret = new_secret()
+        u.totp_secret = encrypt_secret(secret)
+        u.save(update_fields=["totp_secret"])
+        uri = provisioning_uri(u, secret)
+        return Response({"secret": secret, "otpauth_uri": uri, "qr": _qr_data_url(uri)})
+
+
+class TwoFactorEnableView(APIView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "login"
+
+    def post(self, request):
+        u = request.user
+        if u.totp_enabled:
+            raise ValidationError("La double authentification est déjà activée.")
+        if not u.totp_secret:
+            raise ValidationError("Démarrez d'abord l'activation.")
+        if not check_totp(u, request.data.get("code")):
+            raise ValidationError({"code": "Code incorrect. Vérifiez l'heure de votre téléphone."})
+        u.totp_enabled = True
+        u.save(update_fields=["totp_enabled"])
+        codes = generate_recovery_codes(u)
+        revoke_sessions(u)  # les autres appareils déjà connectés devront refaire la connexion complète
+        m = u.membership
+        audit.log("auth.2fa_enabled", actor=u, tenant=m.tenant if m else None)
+        return Response({"ok": True, "recovery_codes": codes, **issue_tokens(u)})
+
+
+def _confirm_password_and_code(request):
+    u = request.user
+    if not u.check_password(str(request.data.get("password", ""))):
+        raise ValidationError({"password": "Mot de passe incorrect."})
+    if not verify_second_factor(u, request.data.get("code")):
+        raise ValidationError({"code": "Code incorrect."})
+    return u
+
+
+class TwoFactorDisableView(APIView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "login"
+
+    def post(self, request):
+        u = request.user
+        if not u.totp_enabled:
+            raise ValidationError("La double authentification n'est pas activée.")
+        if two_factor_enforced(u):
+            raise ValidationError("Votre compagnie impose la double authentification : elle ne peut pas être désactivée.")
+        _confirm_password_and_code(request)
+        u.totp_enabled = False
+        u.totp_secret = ""
+        u.totp_last_step = 0
+        u.recovery_code_hashes = []
+        u.save(update_fields=["totp_enabled", "totp_secret", "totp_last_step", "recovery_code_hashes"])
+        revoke_sessions(u)
+        m = u.membership
+        audit.log("auth.2fa_disabled", actor=u, tenant=m.tenant if m else None)
+        return Response({"ok": True, **issue_tokens(u)})
+
+
+class TwoFactorRecoveryCodesView(APIView):
+    """Régénère les codes de secours (les anciens cessent de fonctionner)."""
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "login"
+
+    def post(self, request):
+        u = request.user
+        if not u.totp_enabled:
+            raise ValidationError("La double authentification n'est pas activée.")
+        _confirm_password_and_code(request)
+        m = u.membership
+        audit.log("auth.recovery_codes_regenerated", actor=u, tenant=m.tenant if m else None)
+        return Response({"recovery_codes": generate_recovery_codes(u)})
 
 
 class RefreshView(APIView):
@@ -128,6 +268,24 @@ class UserViewSet(TenantModelViewSet):
     def perform_update(self, serializer):
         user = serializer.save()
         audit.log("user.updated", actor=self.request.user, tenant=get_tenant(self.request), entity="User", entity_id=user.id)
+
+    @action(detail=True, methods=["post"], url_path="reset-2fa")
+    def reset_two_factor(self, request, pk=None):
+        """Téléphone perdu : l'administrateur retire la double authentification d'un collaborateur (il la réactivera lui-même)."""
+        m = request.user.membership
+        if "user.manage" not in permissions_for(m):
+            raise PermissionDenied("Réservé à l'administrateur de la compagnie.")
+        target = self.get_object()
+        if target.pk == request.user.pk:
+            raise ValidationError("Pour votre propre compte, utilisez la page Sécurité.")
+        target.totp_enabled = False
+        target.totp_secret = ""
+        target.totp_last_step = 0
+        target.recovery_code_hashes = []
+        target.save(update_fields=["totp_enabled", "totp_secret", "totp_last_step", "recovery_code_hashes"])
+        revoke_sessions(target)
+        audit.log("user.2fa_reset", actor=request.user, tenant=get_tenant(request), entity="User", entity_id=target.id)
+        return Response({"ok": True})
 
     def perform_destroy(self, instance):
         # Désactivation plutôt que suppression (traçabilité).

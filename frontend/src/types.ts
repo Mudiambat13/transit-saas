@@ -9,6 +9,8 @@ export interface Me {
   agency_id: number | null;
   permissions: string[];
   must_change_password?: boolean;
+  two_factor_enabled?: boolean;
+  two_factor_required?: boolean;
   tenant: { id: number; name: string; slug: string; currency: string; timezone: string; status: string; settings: Record<string, unknown> } | null;
 }
 
@@ -38,3 +40,9 @@ export interface ScanOutcome {
 export interface ManifestRow { id: number; type: "PREVIEW" | "FINAL"; type_label: string; number: string; version: number; status: string; status_label: string; created_by_name: string | null; created_at: string }
 export interface Tenant { id: number; name: string; slug: string; status: string; currency: string; timezone: string; plan_name: string | null; contact_email: string; counts: { agencies: number; users: number } }
 export interface Plan { id: number; name: string; price: string; currency: string; max_agencies: number; max_users: number; max_trips_per_month: number; max_tickets_per_month: number }
+
+export interface OpsAlert {
+  trip_id: number; reference: string; route: string; bus: string;
+  kind: "late_departure" | "departed_late" | "late_arrival" | "gps_silence" | "no_tracking";
+  severity: "critical" | "warning" | "info"; message: string; since: string | null; minutes: number | null;
+}

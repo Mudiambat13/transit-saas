@@ -7,6 +7,7 @@ import { CompaniesPage, PlansPage, PlatformAuditPage, PlatformDashboard } from "
 import { AgenciesPage, AuditPage, DashboardPage, FleetPage, SettingsPage, UsersPage } from "./features/company/CompanyPages";
 import LandingPage from "./features/landing/LandingPage";
 import { PasswordPage } from "./features/account/PasswordPage";
+import { SecurityPage } from "./features/account/SecurityPage";
 import TripsPage from "./features/trips/TripsPage";
 import TripDetailPage from "./features/trips/TripDetailPage";
 import { SellTicketPage, TicketsPage } from "./features/ticketing/TicketPages";
@@ -24,6 +25,9 @@ function Guard({ platform, perm }: { platform?: boolean; perm?: string }) {
   if (!me) return <Navigate to={loc.pathname === "/" ? "/accueil" : "/login"} replace />;  // la porte d'entrée est la page d'accueil
   // Mot de passe provisoire : rien d'autre n'est accessible (le serveur l'impose aussi).
   if (me.must_change_password && loc.pathname !== "/account/password") return <Navigate to="/account/password" replace />;
+  // Double authentification imposée par la compagnie : seule la page d'activation est accessible (le serveur l'impose aussi).
+  const securityPath = me.is_platform_admin ? "/platform/security" : "/account/security";
+  if (me.two_factor_required && loc.pathname !== securityPath) return <Navigate to={securityPath} replace />;
   if (platform && !me.is_platform_admin) return <Navigate to="/" replace />;
   if (!platform && me.is_platform_admin) return <Navigate to="/platform" replace />;
   if (perm && !can(perm)) return <Alert severity="warning">Vous n'avez pas accès à cette page.</Alert>;
@@ -51,6 +55,7 @@ export default function App() {
           <Route path="/platform/companies" element={<CompaniesPage />} />
           <Route path="/platform/plans" element={<PlansPage />} />
           <Route path="/platform/audit" element={<PlatformAuditPage />} />
+          <Route path="/platform/security" element={<SecurityPage />} />
         </Route>
         <Route element={<Guard />}>
           <Route path="/" element={<Home />} />
@@ -65,6 +70,7 @@ export default function App() {
           <Route path="/agencies" element={<AgenciesPage />} />
           <Route path="/users" element={<UsersPage />} />
           <Route path="/account/password" element={<PasswordPage />} />
+          <Route path="/account/security" element={<SecurityPage />} />
           <Route path="/audit" element={<AuditPage />} />
           <Route path="/settings" element={<SettingsPage />} />
         </Route>

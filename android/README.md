@@ -12,7 +12,7 @@ Envoie la position du bus au serveur Transit SaaS, **écran verrouillé**, même
 5. En ligne de commande (SDK installé) : `gradle wrapper` une fois, puis `./gradlew assembleRelease`, `./gradlew testDebugUnitTest`.
 
 ## Utilisation
-1. Le serveur doit être en **HTTPS** (release). Dans l'app : adresse du serveur, email et mot de passe du compte chauffeur (rôle DRIVER ou gestionnaire d'agence). Le compte doit être lié à un chauffeur (Flotte > Chauffeurs).
+1. Le serveur doit être en **HTTPS** (release). Dans l'app : adresse du serveur, email et mot de passe du compte chauffeur (rôle DRIVER ou gestionnaire d'agence). Le compte doit être lié à un chauffeur (Flotte > Chauffeurs). Si le compte a la double authentification, l'application demande ensuite le code à 6 chiffres (ou un code de secours).
 2. Choisir le voyage → **Démarrer le suivi** → accepter localisation et notifications.
 3. Appuyer sur « Autoriser l'app à rester active (batterie) ».
 4. Verrouiller l'écran. Une notification « Suivi du bus actif » reste affichée. **Arrêter** depuis l'app ou la notification (termine la session côté serveur). Le suivi s'arrête aussi tout seul quand le voyage est terminé/annulé.

@@ -5,7 +5,10 @@ import type { Me } from "../types";
 interface AuthState {
   me: Me | null;
   loading: boolean;
-  login: (email: string, password: string) => Promise<Me>;
+  /** Renvoie la session ouverte, ou le jeton de la seconde étape si la double authentification est activée. */
+  login: (email: string, password: string) => Promise<{ me: Me } | { mfaToken: string }>;
+  loginMfa: (mfaToken: string, code: string) => Promise<Me>;
+  applyTokens: (d: { access: string; refresh: string }) => Promise<void>;
   logout: () => Promise<void>;
   can: (perm: string) => boolean;
   reloadMe: () => Promise<void>;
@@ -25,10 +28,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
-    const d = await post<{ access: string; refresh: string; user: Me }>("/auth/login/", { email, password });
+    const d = await post<{ access?: string; refresh?: string; user?: Me; mfa_required?: boolean; mfa_token?: string }>("/auth/login/", { email, password });
+    if (d.mfa_required && d.mfa_token) return { mfaToken: d.mfa_token };
+    tokens.set(d.access!, d.refresh!);
+    setMe(d.user!);
+    return { me: d.user! };
+  }, []);
+
+  const loginMfa = useCallback(async (mfaToken: string, code: string) => {
+    const d = await post<{ access: string; refresh: string; user: Me }>("/auth/login/mfa/", { mfa_token: mfaToken, code });
     tokens.set(d.access, d.refresh);
     setMe(d.user);
     return d.user;
+  }, []);
+
+  /** Après activation/désactivation de la 2FA, le serveur ferme les anciennes sessions et renvoie de nouveaux jetons. */
+  const applyTokens = useCallback(async (d: { access: string; refresh: string }) => {
+    tokens.set(d.access, d.refresh);
+    setMe(await get<Me>("/auth/me/"));
   }, []);
 
   const logout = useCallback(async () => {
@@ -40,9 +57,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const reloadMe = useCallback(async () => { setMe(await get<Me>("/auth/me/")); }, []);
 
   const value = useMemo<AuthState>(() => ({
-    me, loading, login, logout, reloadMe,
+    me, loading, login, loginMfa, applyTokens, logout, reloadMe,
     can: (perm) => !!me?.permissions.includes(perm),
-  }), [me, loading, login, logout, reloadMe]);
+  }), [me, loading, login, loginMfa, applyTokens, logout, reloadMe]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

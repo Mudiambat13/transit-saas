@@ -122,10 +122,32 @@ class MainActivity : Activity() {
             go.isEnabled = false
             async({ api.login(email.text.toString(), pass.text.toString()) }) { r ->
                 go.isEnabled = true
-                r.onSuccess { render() }.onFailure { toast(message(it)) }
+                r.onSuccess { render() }.onFailure {
+                    if (it is Api.MfaRequired) { root.removeAllViews(); renderMfa(it.token, email.text.toString()) } else toast(message(it))
+                }
             }
         }
         listOf(server, email, pass, go).forEach { root.addView(it) }
+    }
+
+    // --- Double authentification ---------------------------------------------------------------------------------
+    private fun renderMfa(mfaToken: String, email: String) {
+        root.addView(title("Vérification en deux étapes"))
+        root.addView(label("Saisissez le code à 6 chiffres de votre application d'authentification, ou un code de secours."))
+        val code = field("Code de vérification")
+        val go = button("Valider", primary = true) {}
+        go.setOnClickListener {
+            go.isEnabled = false
+            async({ api.loginMfa(mfaToken, code.text.toString(), email) }) { r ->
+                go.isEnabled = true
+                r.onSuccess { render() }.onFailure {
+                    toast(message(it))
+                    if (it is ApiException && it.status == 401 && it.message?.contains("expir") == true) { root.removeAllViews(); renderLogin() }
+                }
+            }
+        }
+        listOf(code, go).forEach { root.addView(it) }
+        root.addView(button("Retour") { root.removeAllViews(); renderLogin() })
     }
 
     // --- Mot de passe provisoire --------------------------------------------------------------------------------

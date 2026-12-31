@@ -68,10 +68,25 @@ class Api(private val prefs: Prefs) {
         } catch (_: JSONException) { false }
     }
 
+    /** Levée quand le mot de passe est bon mais que la double authentification demande un code : l'écran passe à la seconde étape. */
+    class MfaRequired(val token: String) : Exception("Code de vérification requis.")
+
     fun login(email: String, password: String): String {
         val r = call("POST", "auth/login/", JSONObject().put("email", email.trim()).put("password", password).toString())
         if (r.status != 200) throw ApiException(r.status, detail(r, "Connexion impossible (code ${r.status})."))
         val j = JSONObject(r.body)
+        if (j.optBoolean("mfa_required", false)) throw MfaRequired(j.getString("mfa_token"))
+        return storeSession(j, email)
+    }
+
+    /** Seconde étape : code de l'application d'authentification, ou code de secours. */
+    fun loginMfa(mfaToken: String, code: String, email: String): String {
+        val r = call("POST", "auth/login/mfa/", JSONObject().put("mfa_token", mfaToken).put("code", code.trim()).toString())
+        if (r.status != 200) throw ApiException(r.status, detail(r, "Vérification impossible (code ${r.status})."))
+        return storeSession(JSONObject(r.body), email)
+    }
+
+    private fun storeSession(j: JSONObject, email: String): String {
         prefs.access = j.getString("access")
         prefs.refresh = j.getString("refresh")
         prefs.email = email

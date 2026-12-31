@@ -11,7 +11,7 @@ from apps.accounts.permissions import HasTenantPermission
 from apps.accounts.tenancy import scope_by_agency
 from apps.trips.models import Trip, TripStatus
 
-from . import services
+from . import alerts, services
 from .models import LocationPoint, TrackingSession
 
 
@@ -130,6 +130,25 @@ class LiveFleetView(APIView):
         return Response(out)
 
 
+class AlertsView(APIView):
+    """Alertes d'exploitation : retards au départ, signal GPS perdu, arrivées dépassées (périmètre d'agence respecté)."""
+
+    permission_classes = [HasTenantPermission]
+    required_perm = "tracking.view"
+
+    def get(self, request):
+        m = request.user.membership
+        trips = scope_by_agency(Trip.objects.filter(tenant=m.tenant), m, "agency")
+        if m.role == "DRIVER":
+            trips = trips.filter(drivers__user=request.user)
+        rows = alerts.tenant_alerts(m.tenant, trips.distinct())
+        return Response({
+            "alerts": rows,
+            "counts": {sev: sum(1 for a in rows if a["severity"] == sev) for sev in ("critical", "warning", "info")},
+            "generated_at": timezone.now(),
+        })
+
+
 class MyTripsView(APIView):
     """Voyages que l'utilisateur peut suivre (page chauffeur)."""
 
@@ -201,6 +220,11 @@ class PublicTrackView(APIView):
             "timezone": trip.tenant.timezone, "tracking_active": bool(session) and not ended,
             "position": None, "trail": [], "stale": None,
         }
+        delay = alerts.departure_delay(trip, now)
+        grace, _ = alerts.thresholds(trip.tenant)
+        eta = alerts.projected_arrival(trip)
+        data["delay_minutes"] = int(delay.total_seconds() // 60) if delay >= grace and not ended else 0
+        data["arrival_estimated_at"] = eta if not ended else None
         if session and not ended:
             last = services.latest_point(trip)
             if last and now - last.recorded_at <= services.PUBLIC_VISIBLE_FOR:

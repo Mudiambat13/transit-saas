@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Alert, Box, Button, Card, CardContent, Grid, LinearProgress, Paper, Stack, Switch, FormControlLabel, Table, TableBody, TableCell, TableHead, TableRow, Tab, Tabs, TextField, Typography } from "@mui/material";
 import { Link } from "react-router-dom";
-import { get, patch } from "../../services/api";
+import { get, patch, post } from "../../services/api";
 import { useAuth } from "../../services/auth";
 import { CrudPage } from "../../components/CrudPage";
 import { EmptyState, ErrorBox, fmtDateTime, fmtMoney, Loading, PageHeader, StatusChip, useLoad, useToast } from "../../components/common";
@@ -91,7 +91,7 @@ const ROLES = [
 ];
 
 export function UsersPage() {
-  const { can } = useAuth();
+  const { can, me } = useAuth();
   const isAdmin = can("user.manage");
   const agencies = useLoad(() => get<any>("/agencies/"));
   const agencyList: Agency[] = agencies.data?.results ?? [];
@@ -104,7 +104,15 @@ export function UsersPage() {
       columns={[{ header: "Nom", render: (u) => <b>{u.full_name || "—"}</b> }, { header: "E-mail", render: (u) => u.email },
         { header: "Rôle", render: (u) => ROLES.find((r) => r.value === u.role)?.label ?? "—" },
         { header: "Agence", render: (u) => agencyList.find((a) => a.id === u.agency)?.name ?? (u.agency ? `#${u.agency}` : "Toute la compagnie") },
-        { header: "Statut", render: (u) => (u.is_active ? "Actif" : "Désactivé") }]}
+        { header: "Statut", render: (u) => (u.is_active ? "Actif" : "Désactivé") },
+        { header: "2FA", render: (u) => (u.two_factor_enabled ? (
+            <Stack direction="row" spacing={1} alignItems="center">
+              <span>Activée</span>
+              {isAdmin && u.id !== me?.id && <Button size="small" color="warning" onClick={async () => {
+                if (!window.confirm(`Retirer la double authentification de ${u.full_name || u.email} ? Elle devra la réactiver, et ses sessions seront fermées.`)) return;
+                try { await post(`/users/${u.id}/reset-2fa/`); window.location.reload(); } catch (e) { window.alert(e instanceof Error ? e.message : "Échec"); }
+              }}>Réinitialiser</Button>}
+            </Stack>) : "—") }]}
       fields={[{ name: "full_name", label: "Nom complet" }, { name: "email", label: "E-mail", type: "email", required: true }, { name: "phone", label: "Téléphone" },
         { name: "role", label: "Rôle", type: "select", options: roles, required: true },
         ...(isAdmin ? [{ name: "agency", label: "Agence (périmètre)", type: "select" as const, helper: "Obligatoire pour un responsable d'agence et un agent de billetterie",
@@ -165,6 +173,13 @@ export function SettingsPage() {
           <Stack direction="row" spacing={2}>
             <TextField label="Validité du billet (jours)" type="number" value={num("ticket_validity_days")} onChange={(e) => setVal("ticket_validity_days", e.target.value)} size="small" sx={{ flex: 1 }} helperText="Information imprimée, non contrôlée par le système" inputProps={{ min: 0, max: 3650 }} />
             <TextField label="Franchise de bagage (kg)" type="number" value={num("baggage_allowance_kg")} onChange={(e) => setVal("baggage_allowance_kg", e.target.value)} size="small" sx={{ flex: 1 }} inputProps={{ min: 0, max: 500 }} />
+          </Stack>
+          <Typography fontWeight={700} sx={{ pt: 1 }}>Sécurité et alertes</Typography>
+          <FormControlLabel control={<Switch checked={!!form.settings?.require_2fa} onChange={(e) => setOpt("require_2fa", e.target.checked)} />}
+            label="Imposer la double authentification aux administrateurs et responsables d'agence" />
+          <Stack direction="row" spacing={2}>
+            <TextField label="Retard signalé après (min)" type="number" value={num("late_departure_grace_minutes")} onChange={(e) => setVal("late_departure_grace_minutes", e.target.value)} size="small" sx={{ flex: 1 }} helperText="15 par défaut" inputProps={{ min: 0, max: 240 }} />
+            <TextField label="Signal GPS perdu après (min)" type="number" value={num("gps_silence_minutes")} onChange={(e) => setVal("gps_silence_minutes", e.target.value)} size="small" sx={{ flex: 1 }} helperText="10 par défaut" inputProps={{ min: 0, max: 240 }} />
           </Stack>
           <TextField label="Message libre en bas du billet" value={form.settings?.ticket_notice ?? ""} onChange={(e) => setVal("ticket_notice", e.target.value)} size="small" inputProps={{ maxLength: 300 }} />
           <Box><Button variant="contained" onClick={save}>Enregistrer</Button></Box>

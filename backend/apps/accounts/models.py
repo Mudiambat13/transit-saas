@@ -44,6 +44,11 @@ class User(AbstractBaseUser, PermissionsMixin):
     token_version = models.PositiveIntegerField(default=0)
     # Vrai après création/réinitialisation par un administrateur : l'utilisateur doit choisir son propre mot de passe.
     must_change_password = models.BooleanField(default=False)
+    # Double authentification (TOTP). Le secret est chiffré ; il n'est jamais renvoyé par l'API après l'activation.
+    totp_secret = models.CharField(max_length=200, blank=True)
+    totp_enabled = models.BooleanField(default=False)
+    totp_last_step = models.BigIntegerField(default=0)  # dernier pas de 30 s accepté : un code ne sert qu'une fois
+    recovery_code_hashes = models.JSONField(default=list, blank=True)
 
     objects = UserManager()
     USERNAME_FIELD = "email"

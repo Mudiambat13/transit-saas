@@ -7,6 +7,7 @@ import MapView from "../../components/MapView";
 
 interface Pub {
   company: string; origin: string; destination: string; departure_at: string; status: string; status_label: string; timezone: string;
+  delay_minutes?: number; arrival_estimated_at?: string | null;
   tracking_active: boolean; stale: boolean | null; position: { lat: number; lon: number; speed_kmh: number | null; recorded_at: string } | null; trail: [number, number][];
 }
 
@@ -33,6 +34,14 @@ export default function PublicTrackPage() {
               <Typography color="text.secondary">{data.company} · départ {fmtDateTime(data.departure_at, data.timezone)}</Typography>
             </Box>
             <Stack direction="row" spacing={1}><Chip label={data.status_label} color={data.status === "CANCELLED" ? "error" : "primary"} /></Stack>
+            {!!data.delay_minutes && data.status !== "CANCELLED" && (
+              <Alert severity="warning">
+                {data.status === "OPEN" || data.status === "BOARDING" ? "Le départ est en retard" : "Le bus est parti avec du retard"} : environ {data.delay_minutes >= 60 ? `${Math.floor(data.delay_minutes / 60)} h ${String(data.delay_minutes % 60).padStart(2, "0")}` : `${data.delay_minutes} min`} par rapport à l'heure prévue.
+              </Alert>
+            )}
+            {data.arrival_estimated_at && !["COMPLETED", "CANCELLED"].includes(data.status) && (
+              <Typography>Arrivée estimée vers <b>{new Date(data.arrival_estimated_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: data.timezone })}</b> <Typography component="span" variant="caption" color="text.secondary">(estimation d'après l'horaire prévu et le retard au départ ; la circulation peut la modifier)</Typography></Typography>
+            )}
             {data.status === "COMPLETED" && <Alert severity="success">Ce voyage est terminé.</Alert>}
             {data.status === "CANCELLED" && <Alert severity="error">Ce voyage a été annulé. Contactez votre agence.</Alert>}
             {data.position ? (
